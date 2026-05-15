@@ -1,0 +1,9 @@
+pyvi
+tensorflow
+pillow
+opencv-python
+matplotlib
+numpy
+tqdm
+nltk
+pandas
