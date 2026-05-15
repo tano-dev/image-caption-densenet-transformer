@@ -97,7 +97,7 @@ if __name__ == "__main__":
         global_clipnorm=1.0 
     )
     model.compile(
-        optimizer=tf.keras.optimizers.AdamW(learning_rate=cfgs.LEARNING_RATE, ),
+        optimizer=optimizer,
         loss=masked_loss,
         metrics=[masked_accuracy]
     )
