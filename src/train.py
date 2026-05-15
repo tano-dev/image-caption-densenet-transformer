@@ -40,7 +40,7 @@ class Configs:
         self.NUM_HEADS = args.num_heads
         self.DFF = args.dff
         self.MAX_SEQ_LEN = args.max_seq_len
-        self.EPOCHS = 2 if self.DEBUG else args.epochs
+        self.EPOCHS = 5 if self.DEBUG else args.epochs
 
 
 if __name__ == "__main__":

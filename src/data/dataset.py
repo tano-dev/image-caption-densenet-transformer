@@ -43,8 +43,7 @@ class KTVICDataset:
             deterministic=False
         )
 
-        dataset = dataset.cache()
-        dataset = dataset.shuffle(5000)
+        dataset = dataset.shuffle(500)
         dataset = dataset.batch(self.batch_size)
         dataset = dataset.prefetch(buffer_size=tf.data.AUTOTUNE)
         return dataset

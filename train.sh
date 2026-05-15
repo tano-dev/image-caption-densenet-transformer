@@ -4,7 +4,7 @@ python3 -m  src.train \
     --data-dir ./data \
     --save-model-dir ./data/output \
     --debug \
-    --batch-size 32 \
+    --batch-size 16 \
     --epochs 20 \
     --lr 1e-4 \
     --d-model 512 \
