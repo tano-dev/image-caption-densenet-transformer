@@ -83,8 +83,21 @@ if __name__ == "__main__":
     model = ImageCaptionModel(encoder, decoder)
 
     print("# 3. Compile model\n")
+    optimizer = tf.keras.optimizers.AdamW(
+        learning_rate=tf.keras.optimizers.schedules.CosineDecay(
+            initial_learning_rate=cfgs.LEARNING_RATE, 
+            decay_steps=10000,
+            warmup_target=1e-4,
+            warmup_steps=2000
+        ),
+        weight_decay=0.004,
+        beta_1=0.9,
+        beta_2=0.999,
+        epsilon=1e-07,
+        global_clipnorm=1.0 
+    )
     model.compile(
-        optimizer=tf.keras.optimizers.AdamW(learning_rate=cfgs.LEARNING_RATE),
+        optimizer=tf.keras.optimizers.AdamW(learning_rate=cfgs.LEARNING_RATE, ),
         loss=masked_loss,
         metrics=[masked_accuracy]
     )
