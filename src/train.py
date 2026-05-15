@@ -102,7 +102,15 @@ if __name__ == "__main__":
         metrics=[masked_accuracy]
     )
 
+    for inputs, labels in train_ds.take(1):
+        model(inputs, training=False)
+
+    checkpoint_file = Path(cfgs.SAVE_MODEL_DIR) / "checkpoints/model_best.weights.h5"
+    if checkpoint_file.exists():
+        model.load_weights(str(checkpoint_file))
+
     checkpoint_path = Path(cfgs.SAVE_MODEL_DIR) / "checkpoints"
+
     checkpoint_path.mkdir(parents=True, exist_ok=True)
 
     callbacks = [
