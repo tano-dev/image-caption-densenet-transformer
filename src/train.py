@@ -1,0 +1,113 @@
+import tensorflow as tf
+import argparse
+
+from pathlib import Path
+from src.data.loader import load_ktvic_data
+from src.data.tokenizer import VietnameseTokenizer
+from src.data.dataset import KTVICDataset
+from src.models import Encoder, Decoder, ImageCaptionModel
+
+loss_object = tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True, reduction="none")
+
+def masked_loss(y_true, y_pred) -> tf.Tensor:
+    mask = tf.math.logical_not(tf.math.equal(y_true, 0))
+    loss_ = loss_object(y_true, y_pred)
+    mask = tf.cast(mask, dtype=loss_.dtype)
+    loss_ *= mask
+    return tf.reduce_sum(loss_) / tf.reduce_sum(mask)
+
+def masked_accuracy(y_true, y_pred) -> tf.Tensor:
+    mask = tf.math.logical_not(tf.math.equal(y_true, 0))
+    y_pred_class = tf.argmax(y_pred, axis=-1)
+    y_true = tf.cast(y_true, y_pred_class.dtype)
+
+    matches = tf.math.equal(y_true, y_pred_class)
+    
+    mask = tf.cast(mask, dtype=matches.dtype)
+    matches = matches & mask
+    
+    return tf.reduce_sum(tf.cast(matches, tf.float32)) / tf.reduce_sum(tf.cast(mask, tf.float32))
+
+class Configs:
+    def __init__(self, args):
+        self.DATA_DIR = args.data_dir
+        self.SAVE_MODEL_DIR = args.save_model_dir
+        self.DEBUG = args.debug
+        self.BATCH_SIZE = args.batch_size
+        self.LEARNING_RATE = args.lr
+        self.D_MODEL = args.d_model
+        self.DECODER_LAYERS = args.decoder_layers
+        self.NUM_HEADS = args.num_heads
+        self.DFF = args.dff
+        self.MAX_SEQ_LEN = args.max_seq_len
+        self.EPOCHS = 1 if self.DEBUG else args.epochs
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data-dir", required=True, type=str)
+    parser.add_argument("--save-model-dir", required=True, type=str)
+    parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--batch-size", required=True, type=int)
+    parser.add_argument("--epochs", required=True, type=int)
+    parser.add_argument("--lr", required=True, type=float)
+    parser.add_argument("--d-model", required=True, type=int)
+    parser.add_argument("--decoder-layers", required=True, type=int)
+    parser.add_argument("--num-heads", required=True, type=int)
+    parser.add_argument("--dff", required=True, type=int)
+    parser.add_argument("--max-seq-len", required=True, type=int)
+
+    args = parser.parse_args()
+    cfgs = Configs(args=args)
+
+    print("# 1. load the data\n")
+    df_train, df_val, _, _ = load_ktvic_data(cfgs.DATA_DIR)
+
+    tokenizer = VietnameseTokenizer(model_name="VietAI/vit5-base", max_len=args.max_seq_len)
+    vocab_size = tokenizer.vocab_size
+
+    dataset_manager = KTVICDataset(tokenizer=tokenizer, batch_size=cfgs.BATCH_SIZE)
+    train_ds = dataset_manager.prepare_dataset(df_train)
+    val_ds = dataset_manager.prepare_dataset(df_val)
+
+    print("# 2. Initializing the model's architecture")
+    encoder = Encoder(embed_dim=cfgs.D_MODEL)
+    decoder = Decoder(
+        num_layers=cfgs.DECODER_LAYERS,
+        d_model=cfgs.D_MODEL,
+        num_heads=cfgs.NUM_HEADS,
+        dff=cfgs.DFF,
+        target_vocab_size=vocab_size,
+        maximum_position_encoding=cfgs.MAX_SEQ_LEN
+    )
+    model = ImageCaptionModel(encoder, decoder)
+
+    print("# 3. Compile model\n")
+    model.compile(
+        optimizer=tf.keras.optimizers.AdamW(learning_rate=cfgs.LEARNING_RATE),
+        loss=masked_loss,
+        metrics=[masked_accuracy]
+    )
+
+    checkpoint_path = Path(cfgs.SAVE_MODEL_DIR) / "checkpoints"
+    checkpoint_path.mkdir(parents=True, exist_ok=True)
+
+    callbacks = [
+        tf.keras.callbacks.ModelCheckpoint(
+            filepath=str(checkpoint_path / "model_best.weights.h5"),
+            save_weights_only=True,
+            save_best_only=True,
+            monitor='val_loss',
+            verbose=1
+        ),
+        tf.keras.callbacks.TensorBoard(log_dir="logs")
+    ]
+
+    print("# 4. Train model")
+    history = model.fit(
+        train_ds,
+        epochs=cfgs.EPOCHS,
+        validation_data=val_ds,
+        callbacks=callbacks
+    )
+

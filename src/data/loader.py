@@ -2,6 +2,7 @@ import json
 import pandas as pd
 
 from pathlib import Path
+from sklearn.model_selection import train_test_split
 from src.data.preprocessing import preprocess_caption
 
 def group_captions(df: pd.DataFrame) -> pd.DataFrame:
@@ -17,7 +18,7 @@ def group_captions(df: pd.DataFrame) -> pd.DataFrame:
     grouped_df.columns = ["image", "caption_list"]
     return grouped_df
 
-def load_ktvic_data(data_dir: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_ktvic_data(data_dir: str, val_split: float = 0.1) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     data_path = Path(data_dir)
     train_json_path = data_path / "raw" / "train_data.json"
     test_json_path = data_path / "raw" / "test_data.json"
@@ -52,18 +53,23 @@ def load_ktvic_data(data_dir: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataF
 
         return data
     
-    train_data = preprocess_annotation(train_json["annotations"], train_images, train_images_dir)
+    train_data_all = preprocess_annotation(train_json["annotations"], train_images, train_images_dir)
     test_data = preprocess_annotation(test_json["annotations"], test_images, test_images_dir)
 
-    df_train_raw = pd.DataFrame(train_data)
+    df_train_all= pd.DataFrame(train_data_all)
     df_test_raw = pd.DataFrame(test_data)
     
-    df_train_grouped = group_captions(df_train_raw)
+    unique_images = df_train_all["image"].unique()
+    train_imgs, val_imgs = train_test_split(unique_images, test_size=val_split, random_state=42)
+    df_train = df_train_all[df_train_all["image"].isin(train_imgs)].reset_index(drop=True)
+    df_val = df_train_all[df_train_all["image"].isin(val_imgs)].reset_index(drop=True)
     df_test_grouped = group_captions(df_test_raw)
-
+    print(f"[DATA LOADER] Train: {len(df_train)} captions | Val: {len(df_val)} captions | Test: {len(df_test_grouped)} images")
     return (
-        df_train_raw,
-        df_train_grouped,
+        df_train,
+        df_val,
         df_test_raw,
         df_test_grouped
     )
+
+
