@@ -1,9 +1,8 @@
-pyvi
 tensorflow
-pillow
-opencv-python
 matplotlib
 numpy
 tqdm
-nltk
 pandas
+transformers==4.40.2
+sentencepiece==0.1.99
+tokenizers==0.19.1
