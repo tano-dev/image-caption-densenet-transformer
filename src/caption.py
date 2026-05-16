@@ -14,9 +14,10 @@ from src.models import Encoder, Decoder, ImageCaptionModel
 
 def load_and_preprocess_image(image_path, target_size = (224, 224)):
     img = tf.io.read_file(image_path)
-    img = tf.image.decode_jpeg(img, channels=3)
+    img = tf.image.decode_jpeg(img, channels=3) # Giữ nguyên decode_jpeg vì chỉ có ảnh jpg/jpeg
     img = tf.image.resize(img, target_size)
-    img = img / 255.0
+    img = tf.cast(img, tf.float32)
+    img = tf.keras.applications.densenet.preprocess_input(img)
 
     img = tf.expand_dims(img, axis=0)
     return img
