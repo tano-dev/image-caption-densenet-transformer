@@ -11,7 +11,14 @@ loss_object = tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True, re
 
 def masked_loss(y_true, y_pred) -> tf.Tensor:
     mask = tf.math.logical_not(tf.math.equal(y_true, 0))
-    loss_ = loss_object(y_true, y_pred)
+    vocab_size = tf.shape(y_pred)[-1]
+    y_true_one_hot = tf.one_hot(tf.cast(y_true, tf.int32), depth=vocab_size)
+    loss_ = tf.keras.losses.categorical_crossentropy(
+        y_true_one_hot, 
+        y_pred, 
+        from_logits=True, 
+        label_smoothing=0.1
+    )
     mask = tf.cast(mask, dtype=loss_.dtype)
     loss_ *= mask
     return tf.reduce_sum(loss_) / tf.reduce_sum(mask)
@@ -27,6 +34,45 @@ def masked_accuracy(y_true, y_pred) -> tf.Tensor:
     matches = matches & mask
     
     return tf.reduce_sum(tf.cast(matches, tf.float32)) / tf.reduce_sum(tf.cast(mask, tf.float32))
+
+class FineTuneEncoderCallback(tf.keras.callbacks.Callback):
+    def __init__(self, unfreeze_epoch=5, fine_tune_lr=2e-5):
+        super().__init__()
+        self.unfreeze_epoch = unfreeze_epoch
+        self.fine_tune_lr = fine_tune_lr
+
+    def on_epoch_begin(self, epoch, logs=None):
+        if epoch == self.unfreeze_epoch:
+            print(f"\n[CALLBACK] Epoch {epoch + 1}: Unfreezing the last dense block of DenseNet121 for fine-tuning...")
+            
+            feature_extractor = self.model.encoder.feature_extractor
+            feature_extractor.trainable = True
+            
+            unfrozen_count = 0
+            for layer in feature_extractor.layers:
+                if "conv5" in layer.name or "block5" in layer.name:
+                    layer.trainable = True
+                    unfrozen_count += 1
+                else:
+                    layer.trainable = False
+            
+            print(f"[CALLBACK] Successfully unfroze {unfrozen_count} layers in 'conv5' block.")
+            print(f"[CALLBACK] Re-compiling the model with a small fine-tuning learning rate: {self.fine_tune_lr}")
+            
+            ft_optimizer = tf.keras.optimizers.AdamW(
+                learning_rate=self.fine_tune_lr,
+                weight_decay=0.004,
+                beta_1=0.9,
+                beta_2=0.999,
+                epsilon=1e-07,
+                global_clipnorm=1.0 
+            )
+            
+            self.model.compile(
+                optimizer=ft_optimizer,
+                loss=masked_loss,
+                metrics=[masked_accuracy]
+            )
 
 class Configs:
     def __init__(self, args):
@@ -60,7 +106,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     cfgs = Configs(args=args)
 
-    print("# 1. load the data\n")
+    print("# 1. Load the data\n")
     df_train, df_val, _, _ = load_ktvic_data(cfgs.DATA_DIR)
 
     tokenizer = VietnameseTokenizer(model_name="VietAI/vit5-base", max_len=args.max_seq_len)
@@ -72,13 +118,15 @@ if __name__ == "__main__":
 
     print("# 2. Initializing the model's architecture")
     encoder = Encoder(embed_dim=cfgs.D_MODEL)
+    
     decoder = Decoder(
         num_layers=cfgs.DECODER_LAYERS,
         d_model=cfgs.D_MODEL,
         num_heads=cfgs.NUM_HEADS,
         dff=cfgs.DFF,
         target_vocab_size=vocab_size,
-        maximum_position_encoding=cfgs.MAX_SEQ_LEN
+        maximum_position_encoding=cfgs.MAX_SEQ_LEN,
+        rate=0.3
     )
     model = ImageCaptionModel(encoder, decoder)
 
@@ -115,10 +163,10 @@ if __name__ == "__main__":
         model.load_weights(str(checkpoint_file))
 
     checkpoint_path = Path(cfgs.SAVE_MODEL_DIR) / "checkpoints"
-
     checkpoint_path.mkdir(parents=True, exist_ok=True)
 
     callbacks = [
+        FineTuneEncoderCallback(unfreeze_epoch=5, fine_tune_lr=2e-5),
         tf.keras.callbacks.ModelCheckpoint(
             filepath=str(checkpoint_path / "model_best.weights.h5"),
             save_weights_only=True,
@@ -136,4 +184,3 @@ if __name__ == "__main__":
         validation_data=val_ds,
         callbacks=callbacks
     )
-

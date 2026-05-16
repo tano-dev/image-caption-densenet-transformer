@@ -10,17 +10,24 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 
 from src.data.tokenizer import VietnameseTokenizer
+from src.data.loader import load_ktvic_data
 from src.models import Encoder, Decoder, ImageCaptionModel
 
 def load_and_preprocess_image(image_path, target_size = (224, 224)):
     img = tf.io.read_file(image_path)
-    img = tf.image.decode_jpeg(img, channels=3) # Giữ nguyên decode_jpeg vì chỉ có ảnh jpg/jpeg
+    img = tf.image.decode_jpeg(img, channels=3)
     img = tf.image.resize(img, target_size)
     img = tf.cast(img, tf.float32)
     img = tf.keras.applications.densenet.preprocess_input(img)
-
     img = tf.expand_dims(img, axis=0)
     return img
+
+def load_clean_image_for_plot(image_path, target_size = (224, 224)):
+    img = tf.io.read_file(image_path)
+    img = tf.image.decode_jpeg(img, channels=3)
+    img = tf.image.resize(img, target_size)
+    img = img / 255.0
+    return img.numpy()
 
 def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
     enc_output = model.encoder(img_tensor, training=False)
@@ -64,22 +71,19 @@ def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
                 all_candidates.append((seq + [next_token], score + next_score))
 
         all_candidates.sort(key=lambda x: x[1], reverse=True)
-
         beams = all_candidates[:beam_width]
 
         if all_completed:
             break
     
     best_seq = beams[0][0]
-
     caption = tokenizer.decode(best_seq)
-
     return caption
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-
     parser.add_argument("--image-path", required=True, type=str)
+    parser.add_argument("--data-dir", default=None, type=str)
     parser.add_argument("--weights-path", required=True, default="./data/output/checkpoints/model_best.weights.h5", type=str)
     parser.add_argument("--caption-save-path", required=True, default="./data/output/caption_images", type=str)
     parser.add_argument("--beam-width", default=3, type=int)
@@ -94,10 +98,8 @@ if __name__ == "__main__":
     save_dir = Path(args.caption_save_path)
     save_dir.mkdir(parents=True, exist_ok=True)
 
-    # Tokenizer
     tokenizer = VietnameseTokenizer(model_name="VietAI/vit5-base", max_len=args.max_seq_len)
 
-    # Model
     encoder = Encoder(embed_dim=args.d_model)
     decoder = Decoder(
         num_layers=args.decoder_layers,
@@ -110,11 +112,8 @@ if __name__ == "__main__":
 
     model = ImageCaptionModel(encoder, decoder)
 
-    # Dummy FF
     dummy_img = tf.zeros((1, 224, 224, 3))
-    
     dummy_input_ids = tf.zeros((1, args.max_seq_len), dtype=tf.int32)
-    
     dummy_attention_mask = tf.ones((1, args.max_seq_len), dtype=tf.int32)
     
     model({
@@ -123,31 +122,31 @@ if __name__ == "__main__":
         "attention_mask": dummy_attention_mask
     }, training=False)
 
-    # Load model weights
     weights_file = Path(args.weights_path)
-
     if weights_file.exists():
         model.load_weights(str(weights_file))
         print("Model is successfully loaded")
-
     else:
         raise FileNotFoundError(f"File {weights_file} does not exist")
     
-    input_path = Path(args.image_path)
+    df_test_grouped = None
+    if args.data_dir and Path(args.data_dir).exists():
+        _, _, _, df_test_grouped = load_ktvic_data(args.data_dir)
 
+    input_path = Path(args.image_path)
     if input_path.is_dir():
         extensions = ("*.jpg", "*.jpeg", "*.png", "*.JPG", "*.JPEG", "*.PNG")
         image_files = []
         for ext in extensions:
             image_files.extend(list(input_path.glob(ext)))
-        print(f"{len(image_files)} need to process")
+        print(f"{len(image_files)} images need to process")
     elif input_path.is_file():
         image_files = [input_path]
     else:
         raise FileNotFoundError(f"Invalid path: {input_path}")
     
     for idx, img_file in enumerate(image_files):
-        print(f"[{idx+1}/{len(image_files)}] translating image: {img_file.name}")
+        print(f"[{idx+1}/{len(image_files)}] Processing image: {img_file.name}")
 
         try:
             img_tensor = load_and_preprocess_image(str(img_file))
@@ -159,16 +158,29 @@ if __name__ == "__main__":
                 max_len=args.max_seq_len
             )
 
-            print(f"result: {generated_caption}")
+            print(f"Prediction: {generated_caption}")
 
-            img_to_show = img_tensor[0].numpy()
-            plt.figure(figsize=(10, 10))
-            plt.imshow(img_to_show)
-            plt.title(f"Predict: {generated_caption}", fontsize=14, fontweight='bold')
+            gt_captions = []
+            if df_test_grouped is not None:
+                matched_row = df_test_grouped[df_test_grouped["image"].apply(lambda x: Path(x).name == img_file.name)]
+                if not matched_row.empty:
+                    gt_captions = matched_row.iloc[0]["caption_list"]
+                    print(f"Ground Truth: {gt_captions}")
+
+            vis_img = load_clean_image_for_plot(str(img_file))
+            plt.figure(figsize=(8, 8))
+            plt.imshow(vis_img)
+            
+            title_text = f"Predict: {generated_caption}"
+            if gt_captions:
+                gt_text = "\n".join([f"GT {i+1}: {gt}" for i, gt in enumerate(gt_captions[:3])])
+                title_text += f"\n\n{gt_text}"
+                
+            plt.title(title_text, fontsize=10, fontweight='bold', loc='left')
             plt.axis("off")
 
             output_file_path = save_dir / f"result_{img_file.stem}.png"
-            plt.savefig(str(output_file_path), bbox_inches='tight')
+            plt.savefig(str(output_file_path), bbox_inches='tight', dpi=300)
             plt.close()
 
         except Exception as e:
