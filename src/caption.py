@@ -37,43 +37,56 @@ def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
     beams = [([start_token], 0.0)]
 
     for _ in range(max_len):
-        all_candidates = []
-        all_completed = True
+        completed_candidates = []
+        active_seqs = []
+        active_scores = []
 
         for seq, score in beams:
             if seq[-1] == eos_token:
-                all_candidates.append((seq, score))
-                continue
+                completed_candidates.append((seq, score))
+            else:
+                active_seqs.append(seq)
+                active_scores.append(score)
 
-            all_completed = False
-            
-            input_ids = tf.expand_dims(seq, 0)
-            look_ahead_mask = model.create_combined_mask(input_ids)
+        if not active_seqs:
+            break
 
-            dec_output, _ = model.decoder(
-                input_ids,
-                enc_output,
-                training=False,
-                look_ahead_mask=look_ahead_mask,
-                padding_mask=None
-            )
+        input_ids = tf.constant(active_seqs, dtype=tf.int32)
+        look_ahead_mask = model.create_combined_mask(input_ids)
 
-            predictions = model.final_layer(dec_output)
-            logits = predictions[0, -1, :]
-            log_probs = tf.nn.log_softmax(logits)
+        num_active = len(active_seqs)
+        batched_enc_output = tf.tile(enc_output, [num_active, 1, 1])
 
-            top_k_probs, top_k_ids = tf.math.top_k(log_probs, k=beam_width)
+        dec_output, _ = model.decoder(
+            input_ids,
+            batched_enc_output,
+            training=False,
+            look_ahead_mask=look_ahead_mask,
+            padding_mask=None
+        )
 
+        predictions = model.final_layer(dec_output)
+        logits = predictions[:, -1, :]
+        log_probs = tf.nn.log_softmax(logits)
+
+        top_k_probs, top_k_ids = tf.math.top_k(log_probs, k=beam_width)
+        
+        top_k_probs = top_k_probs.numpy()
+        top_k_ids = top_k_ids.numpy()
+
+        all_candidates = list(completed_candidates)
+        for idx in range(num_active):
+            seq = active_seqs[idx]
+            score = active_scores[idx]
             for i in range(beam_width):
-                next_token = int(top_k_ids[i])
-                next_score = float(top_k_probs[i])
-
+                next_token = int(top_k_ids[idx, i])
+                next_score = float(top_k_probs[idx, i])
                 all_candidates.append((seq + [next_token], score + next_score))
 
         all_candidates.sort(key=lambda x: x[1], reverse=True)
         beams = all_candidates[:beam_width]
 
-        if all_completed:
+        if all(seq[-1] == eos_token for seq, _ in beams):
             break
     
     best_seq = beams[0][0]
