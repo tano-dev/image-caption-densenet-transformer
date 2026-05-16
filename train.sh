@@ -19,7 +19,7 @@ python3 -m  src.train \
 # python3 -m  src.train \
 #     --data-dir ./data \
 #     --save-model-dir ./data/output \
-#     --batch-size 32 \
+#     --batch-size 64 \
 #     --epochs 20 \
 #     --lr 2e-4 \
 #     --d-model 512 \
