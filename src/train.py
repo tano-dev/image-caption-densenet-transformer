@@ -35,45 +35,6 @@ def masked_accuracy(y_true, y_pred) -> tf.Tensor:
     
     return tf.reduce_sum(tf.cast(matches, tf.float32)) / tf.reduce_sum(tf.cast(mask, tf.float32))
 
-class FineTuneEncoderCallback(tf.keras.callbacks.Callback):
-    def __init__(self, unfreeze_epoch=5, fine_tune_lr=2e-5):
-        super().__init__()
-        self.unfreeze_epoch = unfreeze_epoch
-        self.fine_tune_lr = fine_tune_lr
-
-    def on_epoch_begin(self, epoch, logs=None):
-        if epoch == self.unfreeze_epoch:
-            print(f"\n[CALLBACK] Epoch {epoch + 1}: Unfreezing the last dense block of DenseNet121 for fine-tuning...")
-            
-            feature_extractor = self.model.encoder.feature_extractor
-            feature_extractor.trainable = True
-            
-            unfrozen_count = 0
-            for layer in feature_extractor.layers:
-                if "conv5" in layer.name or "block5" in layer.name:
-                    layer.trainable = True
-                    unfrozen_count += 1
-                else:
-                    layer.trainable = False
-            
-            print(f"[CALLBACK] Successfully unfroze {unfrozen_count} layers in 'conv5' block.")
-            print(f"[CALLBACK] Re-compiling the model with a small fine-tuning learning rate: {self.fine_tune_lr}")
-            
-            ft_optimizer = tf.keras.optimizers.AdamW(
-                learning_rate=self.fine_tune_lr,
-                weight_decay=0.004,
-                beta_1=0.9,
-                beta_2=0.999,
-                epsilon=1e-07,
-                global_clipnorm=1.0 
-            )
-            
-            self.model.compile(
-                optimizer=ft_optimizer,
-                loss=masked_loss,
-                metrics=[masked_accuracy]
-            )
-
 class Configs:
     def __init__(self, args):
         self.DATA_DIR = args.data_dir
@@ -118,7 +79,6 @@ if __name__ == "__main__":
 
     print("# 2. Initializing the model's architecture")
     encoder = Encoder(embed_dim=cfgs.D_MODEL)
-    
     decoder = Decoder(
         num_layers=cfgs.DECODER_LAYERS,
         d_model=cfgs.D_MODEL,
@@ -166,7 +126,6 @@ if __name__ == "__main__":
     checkpoint_path.mkdir(parents=True, exist_ok=True)
 
     callbacks = [
-        FineTuneEncoderCallback(unfreeze_epoch=5, fine_tune_lr=2e-5),
         tf.keras.callbacks.ModelCheckpoint(
             filepath=str(checkpoint_path / "model_best.weights.h5"),
             save_weights_only=True,
@@ -177,10 +136,59 @@ if __name__ == "__main__":
         tf.keras.callbacks.TensorBoard(log_dir="logs")
     ]
 
-    print("# 4. Train model")
-    history = model.fit(
-        train_ds,
-        epochs=cfgs.EPOCHS,
-        validation_data=val_ds,
-        callbacks=callbacks
-    )
+    initial_epochs = 5
+    if cfgs.EPOCHS <= initial_epochs or cfgs.DEBUG:
+        print("# 4. Train model (Standard Run)")
+        history = model.fit(
+            train_ds,
+            epochs=cfgs.EPOCHS,
+            validation_data=val_ds,
+            callbacks=callbacks
+        )
+    else:
+        print("# 4. Train model - Stage 1 (Frozen Encoder)")
+        history1 = model.fit(
+            train_ds,
+            epochs=initial_epochs,
+            validation_data=val_ds,
+            callbacks=callbacks
+        )
+
+        print(f"\n[INFO] Unfreezing the last dense block of DenseNet121 for fine-tuning...")
+        feature_extractor = model.encoder.feature_extractor
+        feature_extractor.trainable = True
+        
+        unfrozen_count = 0
+        for layer in feature_extractor.layers:
+            if "conv5" in layer.name or "block5" in layer.name:
+                layer.trainable = True
+                unfrozen_count += 1
+            else:
+                layer.trainable = False
+                
+        print(f"[INFO] Successfully unfroze {unfrozen_count} layers in 'conv5' block.")
+        fine_tune_lr = 2e-5
+        print(f"[INFO] Re-compiling the model with a small fine-tuning learning rate: {fine_tune_lr}")
+        
+        ft_optimizer = tf.keras.optimizers.AdamW(
+            learning_rate=fine_tune_lr,
+            weight_decay=0.004,
+            beta_1=0.9,
+            beta_2=0.999,
+            epsilon=1e-07,
+            global_clipnorm=1.0 
+        )
+        model.compile(
+            optimizer=ft_optimizer,
+            loss=masked_loss,
+            metrics=[masked_accuracy]
+        )
+
+        print("# 5. Train model - Stage 2 (Fine-tuning)")
+        history2 = model.fit(
+            train_ds,
+            epochs=cfgs.EPOCHS,
+            initial_epoch=initial_epochs,
+            validation_data=val_ds,
+            callbacks=callbacks
+        )
