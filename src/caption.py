@@ -111,8 +111,16 @@ if __name__ == "__main__":
 
     # Dummy FF
     dummy_img = tf.zeros((1, 224, 224, 3))
-    dummy_input_ids = tf.zeros((1, 1), dtype=tf.int32)
-    model({"image": dummy_img, "input_ids": dummy_input_ids}, training=False)
+    
+    dummy_input_ids = tf.zeros((1, args.max_seq_len), dtype=tf.int32)
+    
+    dummy_attention_mask = tf.ones((1, args.max_seq_len), dtype=tf.int32)
+    
+    model({
+        "image": dummy_img, 
+        "input_ids": dummy_input_ids,
+        "attention_mask": dummy_attention_mask
+    }, training=False)
 
     # Load model weights
     weights_file = Path(args.weights_path)
