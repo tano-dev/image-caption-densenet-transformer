@@ -36,11 +36,12 @@ class ImageCaptionModel(tf.keras.Model):
 
     def create_combined_mask(self, target_seq):
         seq_len = tf.shape(target_seq)[1]
-        look_ahead_mask = 1 - tf.linalg.band_part(tf.ones((seq_len, seq_len)), -1, 0)
+        
+        look_ahead_mask = tf.linalg.band_part(tf.ones((seq_len, seq_len)), -1, 0)
 
-        padding_mask = tf.cast(tf.math.equal(target_seq, 0), tf.float32)
-        padding_mask = padding_mask[:, tf.newaxis, tf.newaxis, :]
+        padding_mask = tf.cast(tf.math.not_equal(target_seq, 0), tf.float32)
+        padding_mask = padding_mask[:, tf.newaxis, tf.newaxis, :] 
 
-        combined_mask = tf.maximum(look_ahead_mask, padding_mask)
+        combined_mask = look_ahead_mask * padding_mask
         return combined_mask
 
