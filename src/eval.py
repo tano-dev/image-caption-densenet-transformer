@@ -36,7 +36,7 @@ def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
 
     print(f"Inference and compute BLEU metric on {len(test_df)} test images")
 
-    for idx, row in tqdm(test_df.iterrows(), total=len(df), desc="evaluating"):
+    for idx, row in tqdm(test_df.iterrows(), total=len(test_df), desc="evaluating"):
         img_path = row["image"]
         refs = row["caption_list"]
 
