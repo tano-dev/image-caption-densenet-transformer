@@ -81,7 +81,7 @@ def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
                 next_score = float(top_k_probs[idx, i])
                 all_candidates.append((seq + [next_token], score + next_score))
 
-        alpha = 0.7
+        alpha = 1
         all_candidates.sort(key=lambda x: x[1] / (len(x[0]) ** alpha), reverse=True)
         beams = all_candidates[:beam_width - len(final_completed)]
         
