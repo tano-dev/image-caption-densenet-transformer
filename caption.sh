@@ -1,5 +1,7 @@
 export TF_ENABLE_ONEDNN_OPTS=0
 export TOKENIZERS_PARALLELISM=false
+export OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1
 
 echo "caption"
 python3 -m src.caption \
