@@ -74,7 +74,7 @@ if __name__ == "__main__":
     vocab_size = tokenizer.vocab_size
 
     dataset_manager = KTVICDataset(tokenizer=tokenizer, batch_size=cfgs.BATCH_SIZE)
-    train_ds = dataset_manager.prepare_dataset(df_train)
+    train_ds = dataset_manager.prepare_dataset(df_train, is_training=True)
     val_ds = dataset_manager.prepare_dataset(df_val)
 
     print("# 2. Initializing the model's architecture")
@@ -90,18 +90,21 @@ if __name__ == "__main__":
     )
     model = ImageCaptionModel(encoder, decoder)
 
+    initial_epochs = 5
     steps_per_epoch = len(df_train) // cfgs.BATCH_SIZE
-    total_train_steps = steps_per_epoch * cfgs.EPOCHS
+    # Đồng bộ hóa số bước decay khớp khít với thời gian chạy Stage 1
+    stage1_train_steps = steps_per_epoch * initial_epochs
+    warmup_steps = int(stage1_train_steps * 0.1)
 
-    print(f"Total training steps across all epochs: {total_train_steps}")
+    print(f"Stage 1 training steps across {initial_epochs} epochs: {stage1_train_steps}")
 
     print("# 3. Compile model\n")
     optimizer = tf.keras.optimizers.AdamW(
         learning_rate=tf.keras.optimizers.schedules.CosineDecay(
             initial_learning_rate=cfgs.LEARNING_RATE, 
-            decay_steps=total_train_steps,
+            decay_steps=stage1_train_steps,
             warmup_target=1e-4,
-            warmup_steps=2000
+            warmup_steps=warmup_steps
         ),
         weight_decay=0.004,
         beta_1=0.9,
@@ -118,32 +121,60 @@ if __name__ == "__main__":
     for inputs, labels in train_ds.take(1):
         model(inputs, training=False)
 
-    checkpoint_file = Path(cfgs.SAVE_MODEL_DIR) / "checkpoints/model_best.weights.h5"
-    if checkpoint_file.exists():
-        model.load_weights(str(checkpoint_file))
-
     checkpoint_path = Path(cfgs.SAVE_MODEL_DIR) / "checkpoints"
     checkpoint_path.mkdir(parents=True, exist_ok=True)
 
-    callbacks = [
+    checkpoint_file_stage1 = checkpoint_path / "model_stage1_best.weights.h5"
+    checkpoint_file_stage2 = checkpoint_path / "model_stage2_best.weights.h5"
+
+    if checkpoint_file_stage2.exists():
+        model.load_weights(str(checkpoint_file_stage2))
+        print(f"[INFO] Successfully loaded existing Stage 2 weights from {checkpoint_file_stage2}")
+    elif checkpoint_file_stage1.exists():
+        model.load_weights(str(checkpoint_file_stage1))
+        print(f"[INFO] Successfully loaded existing Stage 1 weights from {checkpoint_file_stage1}")
+
+    callbacks_stage1 = [
         tf.keras.callbacks.ModelCheckpoint(
-            filepath=str(checkpoint_path / "model_best.weights.h5"),
+            filepath=str(checkpoint_file_stage1),
             save_weights_only=True,
             save_best_only=True,
             monitor='val_loss',
             verbose=1
         ),
-        tf.keras.callbacks.TensorBoard(log_dir="logs")
+        tf.keras.callbacks.EarlyStopping(
+            monitor='val_loss',
+            patience=3,
+            restore_best_weights=True,
+            verbose=1
+        ),
+        tf.keras.callbacks.TensorBoard(log_dir="logs/stage1")
     ]
 
-    initial_epochs = 5
+    callbacks_stage2 = [
+        tf.keras.callbacks.ModelCheckpoint(
+            filepath=str(checkpoint_file_stage2),
+            save_weights_only=True,
+            save_best_only=True,
+            monitor='val_loss',
+            verbose=1
+        ),
+        tf.keras.callbacks.EarlyStopping(
+            monitor='val_loss',
+            patience=3,
+            restore_best_weights=True,
+            verbose=1
+        ),
+        tf.keras.callbacks.TensorBoard(log_dir="logs/stage2")
+    ]
+
     if cfgs.EPOCHS <= initial_epochs or cfgs.DEBUG:
         print("# 4. Train model (Standard Run)")
         history = model.fit(
             train_ds,
             epochs=cfgs.EPOCHS,
             validation_data=val_ds,
-            callbacks=callbacks
+            callbacks=callbacks_stage1
         )
     else:
         print("# 4. Train model - Stage 1 (Frozen Encoder)")
@@ -151,8 +182,12 @@ if __name__ == "__main__":
             train_ds,
             epochs=initial_epochs,
             validation_data=val_ds,
-            callbacks=callbacks
+            callbacks=callbacks_stage1
         )
+
+        if checkpoint_file_stage1.exists():
+            print(f"[INFO] Loading best Stage 1 weights from {checkpoint_file_stage1} before fine-tuning...")
+            model.load_weights(str(checkpoint_file_stage1))
 
         print(f"\n[INFO] Unfreezing the last dense block of DenseNet121 for fine-tuning...")
         feature_extractor = model.encoder.feature_extractor
@@ -190,5 +225,6 @@ if __name__ == "__main__":
             epochs=cfgs.EPOCHS,
             initial_epoch=initial_epochs,
             validation_data=val_ds,
-            callbacks=callbacks
+            callbacks=callbacks_stage2
         )
+    print("Complete training process")

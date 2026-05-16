@@ -54,7 +54,7 @@ def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
             )
 
             hypotheses.append(pred_caption.split())
-            references.append(ref.split() for ref in refs)
+            references.append([ref.split() for ref in refs])
 
         except Exception as e:
             print(f"Error at image {img_path}: {e}")

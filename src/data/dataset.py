@@ -16,7 +16,12 @@ class KTVICDataset:
         img = tf.keras.applications.densenet.preprocess_input(img)
         return img
     
-    def prepare_dataset(self, df):
+    def augment_image(self, img):
+        img = tf.image.random_flip_left_right(img)
+        img = tf.image.random_brightness(img, max_delta=0.2)
+        return img
+    
+    def prepare_dataset(self, df, is_training=False):
         img_paths = df["image"].values
         captions = df["caption"].values
 
@@ -28,22 +33,20 @@ class KTVICDataset:
         decoder_targets = token_ids[:, 1:]
         attention_masks = attention_masks[:, :-1]
 
-        dataset = tf.data.Dataset.from_tensor_slices((img_paths, decoder_inputs, attention_masks, decoder_targets))
+        def map_fn(p, i, m, t):
+            img = self.load_and_preprocess_image(p)
+            if is_training: # Nếu là tập train thì áp dụng tăng cường ảnh
+                img = self.augment_image(img)
+            return {"image": img, "input_ids": i, "attention_mask": m}, t
 
+        dataset = tf.data.Dataset.from_tensor_slices((img_paths, decoder_inputs, attention_masks, decoder_targets))
         dataset = dataset.map(
-            lambda p, i, m, t: (
-                {
-                "image": self.load_and_preprocess_image(p),
-                "input_ids":i,
-                "attention_mask": m
-                },
-                t
-            ),
+            map_fn,
             num_parallel_calls=tf.data.AUTOTUNE,
             deterministic=False
         )
 
-        dataset = dataset.shuffle(500)
+        dataset = dataset.shuffle(4096)
         dataset = dataset.batch(self.batch_size)
         dataset = dataset.prefetch(buffer_size=tf.data.AUTOTUNE)
         return dataset

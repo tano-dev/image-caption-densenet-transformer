@@ -25,8 +25,7 @@ def load_and_preprocess_image(image_path, target_size = (224, 224)):
 def load_clean_image_for_plot(image_path, target_size = (224, 224)):
     img = tf.io.read_file(image_path)
     img = tf.image.decode_jpeg(img, channels=3)
-    img = tf.image.resize(img, target_size)
-    img = img / 255.0
+    img = tf.cast(img, tf.float32) / 255.0
     return img.numpy()
 
 def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
