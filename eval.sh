@@ -5,7 +5,7 @@ echo "Evaluating model using BLEU score"
 
 python3 -u -m src.eval \
     --data-dir ./data \
-    --weights-path ./data/output/checkpoints/model_best.weights.h5 \
+    --weights-path ./data/output/checkpoints/model_stage2_best.weights.h5 \
     --beam-width 5 \
     --d-model 512 \
     --decoder-layers 4 \

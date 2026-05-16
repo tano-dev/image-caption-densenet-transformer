@@ -28,7 +28,7 @@ def get_vocab_size_from_weights(weights_path):
             f.visititems(visit_func)
             return vocab_size
     except Exception as e:
-        print("Can not read vocab_size from weights file: {e}")
+        print(f"Can not read vocab_size from weights file: {e}")
 
 def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
     references = []

@@ -33,21 +33,21 @@ def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
     start_token = tokenizer.tokenizer.pad_token_id
     eos_token = tokenizer.tokenizer.eos_token_id
 
+    final_completed = []
     beams = [([start_token], 0.0)]
 
     for _ in range(max_len):
-        completed_candidates = []
         active_seqs = []
         active_scores = []
 
         for seq, score in beams:
             if seq[-1] == eos_token:
-                completed_candidates.append((seq, score))
+                final_completed.append((seq, score))
             else:
                 active_seqs.append(seq)
                 active_scores.append(score)
 
-        if not active_seqs:
+        if len(final_completed) >= beam_width or not active_seqs:
             break
 
         input_ids = tf.constant(active_seqs, dtype=tf.int32)
@@ -69,11 +69,10 @@ def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
         log_probs = tf.nn.log_softmax(logits)
 
         top_k_probs, top_k_ids = tf.math.top_k(log_probs, k=beam_width)
-        
         top_k_probs = top_k_probs.numpy()
         top_k_ids = top_k_ids.numpy()
 
-        all_candidates = list(completed_candidates)
+        all_candidates = []
         for idx in range(num_active):
             seq = active_seqs[idx]
             score = active_scores[idx]
@@ -82,13 +81,17 @@ def beam_search_caption(model, img_tensor, tokenizer, beam_width=3, max_len=40):
                 next_score = float(top_k_probs[idx, i])
                 all_candidates.append((seq + [next_token], score + next_score))
 
-        all_candidates.sort(key=lambda x: x[1], reverse=True)
-        beams = all_candidates[:beam_width]
-
-        if all(seq[-1] == eos_token for seq, _ in beams):
+        alpha = 0.7
+        all_candidates.sort(key=lambda x: x[1] / (len(x[0]) ** alpha), reverse=True)
+        beams = all_candidates[:beam_width - len(final_completed)]
+        
+        if not beams:
             break
+
+    all_results = final_completed + beams
+    all_results.sort(key=lambda x: x[1] / (len(x[0]) ** alpha), reverse=True)
     
-    best_seq = beams[0][0]
+    best_seq = all_results[0][0]
     caption = tokenizer.decode(best_seq)
     return caption
 

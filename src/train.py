@@ -101,9 +101,9 @@ if __name__ == "__main__":
     print("# 3. Compile model\n")
     optimizer = tf.keras.optimizers.AdamW(
         learning_rate=tf.keras.optimizers.schedules.CosineDecay(
-            initial_learning_rate=cfgs.LEARNING_RATE, 
+            initial_learning_rate=1e-6, 
             decay_steps=stage1_train_steps,
-            warmup_target=1e-4,
+            warmup_target=cfgs.LEARNING_RATE,
             warmup_steps=warmup_steps
         ),
         weight_decay=0.004,
