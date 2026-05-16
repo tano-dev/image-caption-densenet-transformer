@@ -2,7 +2,7 @@ from transformers import T5Tokenizer
 
 class VietnameseTokenizer:
     def __init__(self, model_name = "VietAI/vit5-base", max_len: int = 40):
-        self.tokenizer = T5Tokenizer.from_pretrained(model_name, use_fast=True)
+        self.tokenizer = T5Tokenizer.from_pretrained(model_name, use_fast=False)
         self.max_len = max_len
         self.vocab_size = self.tokenizer.vocab_size
 
