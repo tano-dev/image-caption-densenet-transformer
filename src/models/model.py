@@ -43,5 +43,5 @@ class ImageCaptionModel(tf.keras.Model):
         padding_mask = padding_mask[:, tf.newaxis, tf.newaxis, :] 
 
         combined_mask = look_ahead_mask * padding_mask
-        return combined_mask
+        return tf.cast(combined_mask, tf.bool)
 
