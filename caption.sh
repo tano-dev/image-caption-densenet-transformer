@@ -1,10 +1,9 @@
 export TF_ENABLE_ONEDNN_OPTS=0
 export TOKENIZERS_PARALLELISM=false
-export OMP_NUM_THREADS=1
-export MKL_NUM_THREADS=1
 
-echo "caption"
-python3 -m src.caption \
+echo "Captioning the test images"
+
+python3 -u -m src.caption \
     --image-path ./data/raw/public-test-images \
     --weights-path ./data/output/checkpoints/model_best.weights.h5 \
     --caption-save-path ./data/output/caption_images \
