@@ -8,7 +8,7 @@ python3 -u -m src.caption \
     --data-dir ./data \
     --weights-path ./data/output/checkpoints/best_model.weights.h5 \
     --caption-save-path ./data/output/caption_images \
-    --beam-width 10 \
+    --beam-width 3 \
     --d-model 512 \
     --decoder-layers 4 \
     --num-heads 8 \

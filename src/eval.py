@@ -3,6 +3,7 @@ os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 import tensorflow as tf
+tf.keras.mixed_precision.set_global_policy('mixed_float16')
 import argparse
 import nltk
 

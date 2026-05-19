@@ -1,4 +1,6 @@
 import tensorflow as tf
+tf.keras.mixed_precision.set_global_policy('mixed_float16')
+
 import argparse
 import warnings
 warnings.filterwarnings("ignore")
@@ -7,6 +9,8 @@ from src.data.loader import load_ktvic_data
 from src.data.tokenizer import VietnameseTokenizer
 from src.data.dataset import KTVICDataset
 from src.models import Encoder, Decoder, ImageCaptionModel
+
+
 
 loss_object = tf.keras.losses.SparseCategoricalCrossentropy(
     from_logits=True,
