@@ -84,8 +84,8 @@ class Decoder(tf.keras.Model):
         attention_weights = {}
 
         x = self.embedding(x)
-        x *= tf.math.sqrt(tf.cast(self.d_model, tf.float32))
-        x += self.pos_encoding[:, :seq_len, :]
+        x *= tf.math.sqrt(tf.cast(self.d_model, x.dtype))
+        x += tf.cast(self.pos_encoding[:, :seq_len, :], x.dtype)
 
         x = self.dropout(x, training = training)
 
