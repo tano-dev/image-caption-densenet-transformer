@@ -6,7 +6,7 @@ echo "Captioning the test images"
 python3 -u -m src.caption \
     --image-path ./data/raw/public-test-images \
     --data-dir ./data \
-    --weights-path ./data/output/checkpoints/model_stage2_best.weights.h5 \
+    --weights-path ./data/output/checkpoints/best_model.weights.h5 \
     --caption-save-path ./data/output/caption_images \
     --beam-width 10 \
     --d-model 512 \

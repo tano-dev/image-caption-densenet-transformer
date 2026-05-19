@@ -4,20 +4,31 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 import tensorflow as tf
 import argparse
+import nltk
+
 from pathlib import Path
 from tqdm import tqdm
 from nltk.translate.bleu_score import corpus_bleu, SmoothingFunction
+from rouge_score import rouge_scorer
+from nltk.translate.meteor_score import meteor_score
+from pycocoevalcap.cider.cider import Cider
 
 from src.data.loader import load_ktvic_data
 from src.data.tokenizer import VietnameseTokenizer
 from src.models import Encoder, Decoder, ImageCaptionModel
 from src.caption import load_and_preprocess_image, beam_search_caption
 
+nltk.download('wordnet')
+nltk.download('omw-1.4')
+
 def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
     references = []
     hypotheses = []
 
-    print(f"\nInference and compute BLEU metric on {len(test_df)} test images")
+    references_text = []
+    hypotheses_text = []
+
+    print(f"\nInference and compute metrics on {len(test_df)} test images")
 
     for idx, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Evaluating"):
         img_path = row["image"]
@@ -28,6 +39,7 @@ def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
 
         try:
             img_tensor = load_and_preprocess_image(img_path)
+
             pred_caption = beam_search_caption(
                 model=model,
                 img_tensor=img_tensor,
@@ -36,28 +48,121 @@ def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
                 max_len=max_len
             )
 
-            # Tách từ để tính BLEU Score
+            # BLEU
             hypotheses.append(pred_caption.split())
             references.append([ref.split() for ref in refs])
+
+            # ROUGE / CIDEr
+            hypotheses_text.append(pred_caption)
+            references_text.append(refs)
 
         except Exception as e:
             print(f"Error at image {img_path}: {e}")
             continue
 
+    # =========================================================
+    # BLEU
+    # =========================================================
+
     chencherry = SmoothingFunction().method1
 
-    bleu1 = corpus_bleu(references, hypotheses, weights=(1, 0, 0, 0), smoothing_function=chencherry)
-    bleu2 = corpus_bleu(references, hypotheses, weights=(0.5, 0.5, 0, 0), smoothing_function=chencherry)
-    bleu3 = corpus_bleu(references, hypotheses, weights=(0.33, 0.33, 0.33, 0), smoothing_function=chencherry)
-    bleu4 = corpus_bleu(references, hypotheses, weights=(0.25, 0.25, 0.25, 0.25), smoothing_function=chencherry)
+    bleu1 = corpus_bleu(
+        references,
+        hypotheses,
+        weights=(1, 0, 0, 0),
+        smoothing_function=chencherry
+    )
+
+    bleu2 = corpus_bleu(
+        references,
+        hypotheses,
+        weights=(0.5, 0.5, 0, 0),
+        smoothing_function=chencherry
+    )
+
+    bleu3 = corpus_bleu(
+        references,
+        hypotheses,
+        weights=(0.33, 0.33, 0.33, 0),
+        smoothing_function=chencherry
+    )
+
+    bleu4 = corpus_bleu(
+        references,
+        hypotheses,
+        weights=(0.25, 0.25, 0.25, 0.25),
+        smoothing_function=chencherry
+    )
+
+    # =========================================================
+    # METEOR
+    # =========================================================
+
+    meteor_scores = []
+
+    for refs, hyp in zip(references, hypotheses):
+        score = meteor_score(refs, hyp)
+        meteor_scores.append(score)
+
+    meteor_avg = sum(meteor_scores) / len(meteor_scores)
+
+    # =========================================================
+    # ROUGE-L
+    # =========================================================
+
+    rouge = rouge_scorer.RougeScorer(
+        ['rougeL'],
+        use_stemmer=True
+    )
+
+    rouge_scores = []
+
+    for refs, hyp in zip(references_text, hypotheses_text):
+
+        best_score = 0
+
+        for ref in refs:
+            score = rouge.score(ref, hyp)['rougeL'].fmeasure
+            best_score = max(best_score, score)
+
+        rouge_scores.append(best_score)
+
+    rouge_l = sum(rouge_scores) / len(rouge_scores)
+
+    # =========================================================
+    # CIDEr
+    # =========================================================
+
+    gts = {}
+    res = {}
+
+    for i, (refs, hyp) in enumerate(zip(references_text, hypotheses_text)):
+        gts[i] = refs
+        res[i] = [hyp]
+
+    cider_scorer = Cider()
+
+    cider_score, _ = cider_scorer.compute_score(gts, res)
+
+    # =========================================================
+    # PRINT RESULTS
+    # =========================================================
 
     print("\n" + "="*50)
-    print("Evaluated results in test (BLEU Scores)")
+    print("Evaluated results in test")
     print("="*50)
-    print(f" BLEU-1: {bleu1:.4f}")
-    print(f" BLEU-2: {bleu2:.4f}")
-    print(f" BLEU-3: {bleu3:.4f}")
-    print(f" BLEU-4: {bleu4:.4f}")
+
+    print(f" BLEU-1 : {bleu1:.4f}")
+    print(f" BLEU-2 : {bleu2:.4f}")
+    print(f" BLEU-3 : {bleu3:.4f}")
+    print(f" BLEU-4 : {bleu4:.4f}")
+
+    print("-"*50)
+
+    print(f" METEOR : {meteor_avg:.4f}")
+    print(f" ROUGE-L: {rouge_l:.4f}")
+    print(f" CIDEr  : {cider_score:.4f}")
+
     print("="*50 + "\n")
 
 if __name__ == "__main__":
