@@ -184,7 +184,7 @@ if __name__ == "__main__":
 
         tf.keras.callbacks.EarlyStopping(
             monitor="val_loss",
-            patience=10,
+            patience=3,
             restore_best_weights=True,
             verbose=1
         ),
