@@ -64,7 +64,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, default="./data", type=str)
     parser.add_argument("--weights-path", required=True, default="./data/output/checkpoints/model_best.weights.h5", type=str)
-    parser.add_argument("--beam-width", default=3, type=int)
+    parser.add_argument("--beam-width", default=5, type=int)
     parser.add_argument("--d-model", default=512, type=int)
     parser.add_argument("--decoder-layers", default=4, type=int)
     parser.add_argument("--num-heads", default=8, type=int)

@@ -47,6 +47,7 @@ class KTVICDataset:
             return {"image": img, "input_ids": i, "attention_mask": m}, t
 
         dataset = tf.data.Dataset.from_tensor_slices((img_paths, decoder_inputs, attention_masks, decoder_targets))
+        dataset = dataset.shuffle(4096)
         
         dataset = dataset.map(
             map_fn,
@@ -54,7 +55,6 @@ class KTVICDataset:
             deterministic=False
         )
 
-        dataset = dataset.shuffle(4096)
         dataset = dataset.batch(self.batch_size)
         dataset = dataset.prefetch(buffer_size=tf.data.AUTOTUNE)
         return dataset
