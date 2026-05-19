@@ -10,3 +10,4 @@ tokenizers==0.19.1
 protobuf
 pycocoevalcap
 rouge-score
+tensorboard
