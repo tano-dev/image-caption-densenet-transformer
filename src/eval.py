@@ -9,9 +9,9 @@ import nltk
 
 from pathlib import Path
 from tqdm import tqdm
-from nltk.translate.bleu_score import corpus_bleu, SmoothingFunction
+from nltk.translate.bleu_score import corpus_bleu
 from rouge_score import rouge_scorer
-from nltk.translate.meteor_score import meteor_score
+from pycocoevalcap.meteor.meteor import Meteor
 from pycocoevalcap.cider.cider import Cider
 
 from src.data.loader import load_ktvic_data
@@ -22,16 +22,31 @@ from src.caption import load_and_preprocess_image, beam_search_caption
 nltk.download('wordnet')
 nltk.download('omw-1.4')
 
-def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
-    references = []
-    hypotheses = []
 
-    references_text = []
-    hypotheses_text = []
+def evaluate_model(
+    model,
+    tokenizer,
+    test_df,
+    beam_width,
+    max_len
+):
+
+    references_tokens = []
+    hypotheses_tokens = []
+
+    references_text = {}
+    hypotheses_text = {}
 
     print(f"\nInference and compute metrics on {len(test_df)} test images")
 
-    for idx, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Evaluating"):
+    sample_idx = 0
+
+    for _, row in tqdm(
+        test_df.iterrows(),
+        total=len(test_df),
+        desc="Evaluating"
+    ):
+
         img_path = row["image"]
         refs = row["caption_list"]
 
@@ -39,132 +54,149 @@ def evaluate_model(model, tokenizer, test_df, beam_width, max_len):
             continue
 
         try:
+
             img_tensor = load_and_preprocess_image(img_path)
 
-            pred_caption = beam_search_caption(
+            pred = beam_search_caption(
                 model=model,
                 img_tensor=img_tensor,
                 tokenizer=tokenizer,
                 beam_width=beam_width,
                 max_len=max_len
-            )
+            ).strip()
+
+            refs = [r.strip() for r in refs]
 
             # BLEU
-            hypotheses.append(pred_caption.split())
-            references.append([ref.split() for ref in refs])
+            references_tokens.append(
+                [r.split() for r in refs]
+            )
 
-            # ROUGE / CIDEr
-            hypotheses_text.append(pred_caption)
-            references_text.append(refs)
+            hypotheses_tokens.append(
+                pred.split()
+            )
+
+            # COCO metrics
+            references_text[sample_idx] = refs
+            hypotheses_text[sample_idx] = [pred]
+
+            sample_idx += 1
 
         except Exception as e:
-            print(f"Error at image {img_path}: {e}")
-            continue
+            print(f"Skip {img_path}: {e}")
 
-    # =========================================================
-    # BLEU
-    # =========================================================
+    print("\nCompute metrics...")
 
-    chencherry = SmoothingFunction().method1
+    # =====================================
+    # BLEU (NO SMOOTHING)
+    # =====================================
 
     bleu1 = corpus_bleu(
-        references,
-        hypotheses,
-        weights=(1, 0, 0, 0),
-        smoothing_function=chencherry
+        references_tokens,
+        hypotheses_tokens,
+        weights=(1, 0, 0, 0)
     )
 
     bleu2 = corpus_bleu(
-        references,
-        hypotheses,
-        weights=(0.5, 0.5, 0, 0),
-        smoothing_function=chencherry
+        references_tokens,
+        hypotheses_tokens,
+        weights=(0.5, 0.5, 0, 0)
     )
 
     bleu3 = corpus_bleu(
-        references,
-        hypotheses,
-        weights=(0.33, 0.33, 0.33, 0),
-        smoothing_function=chencherry
+        references_tokens,
+        hypotheses_tokens,
+        weights=(1/3, 1/3, 1/3, 0)
     )
 
     bleu4 = corpus_bleu(
-        references,
-        hypotheses,
-        weights=(0.25, 0.25, 0.25, 0.25),
-        smoothing_function=chencherry
+        references_tokens,
+        hypotheses_tokens,
+        weights=(0.25, 0.25, 0.25, 0.25)
     )
 
-    # =========================================================
-    # METEOR
-    # =========================================================
+    # =====================================
+    # METEOR (COCO)
+    # =====================================
 
-    meteor_scores = []
+    meteor = Meteor()
 
-    for refs, hyp in zip(references, hypotheses):
-        score = meteor_score(refs, hyp)
-        meteor_scores.append(score)
+    meteor_score, _ = meteor.compute_score(
+        references_text,
+        hypotheses_text
+    )
 
-    meteor_avg = sum(meteor_scores) / len(meteor_scores)
-
-    # =========================================================
+    # =====================================
     # ROUGE-L
-    # =========================================================
+    # average all refs
+    # =====================================
 
     rouge = rouge_scorer.RougeScorer(
-        ['rougeL'],
-        use_stemmer=True
+        ["rougeL"],
+        use_stemmer=False
     )
 
     rouge_scores = []
 
-    for refs, hyp in zip(references_text, hypotheses_text):
+    for idx in references_text:
 
-        best_score = 0
+        pred = hypotheses_text[idx][0]
 
-        for ref in refs:
-            score = rouge.score(ref, hyp)['rougeL'].fmeasure
-            best_score = max(best_score, score)
+        scores = []
 
-        rouge_scores.append(best_score)
+        for ref in references_text[idx]:
 
-    rouge_l = sum(rouge_scores) / len(rouge_scores)
+            s = rouge.score(
+                ref,
+                pred
+            )["rougeL"].fmeasure
 
-    # =========================================================
+            scores.append(s)
+
+        rouge_scores.append(
+            sum(scores) / len(scores)
+        )
+
+    rouge_l = sum(
+        rouge_scores
+    ) / len(
+        rouge_scores
+    )
+
+    # =====================================
     # CIDEr
-    # =========================================================
+    # =====================================
 
-    gts = {}
-    res = {}
+    cider = Cider()
 
-    for i, (refs, hyp) in enumerate(zip(references_text, hypotheses_text)):
-        gts[i] = refs
-        res[i] = [hyp]
+    cider_score, _ = cider.compute_score(
+        references_text,
+        hypotheses_text
+    )
 
-    cider_scorer = Cider()
+    # =====================================
+    # PRINT
+    # =====================================
 
-    cider_score, _ = cider_scorer.compute_score(gts, res)
+    print("\n" + "=" * 60)
 
-    # =========================================================
-    # PRINT RESULTS
-    # =========================================================
+    print("FINAL RESULTS (paper style)")
 
-    print("\n" + "="*50)
-    print("Evaluated results in test")
-    print("="*50)
+    print("=" * 60)
 
-    print(f" BLEU-1 : {bleu1:.4f}")
-    print(f" BLEU-2 : {bleu2:.4f}")
-    print(f" BLEU-3 : {bleu3:.4f}")
-    print(f" BLEU-4 : {bleu4:.4f}")
+    print(f"BLEU-1 : {bleu1*100:.1f}")
+    print(f"BLEU-2 : {bleu2*100:.1f}")
+    print(f"BLEU-3 : {bleu3*100:.1f}")
+    print(f"BLEU-4 : {bleu4*100:.1f}")
 
-    print("-"*50)
+    print("-" * 60)
 
-    print(f" METEOR : {meteor_avg:.4f}")
-    print(f" ROUGE-L: {rouge_l:.4f}")
-    print(f" CIDEr  : {cider_score:.4f}")
+    print(f"METEOR : {meteor_score*100:.1f}")
+    print(f"ROUGE-L: {rouge_l*100:.1f}")
+    print(f"CIDEr  : {cider_score*100:.1f}")
 
-    print("="*50 + "\n")
+    print("=" * 60)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
