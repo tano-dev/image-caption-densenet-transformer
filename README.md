@@ -2,7 +2,7 @@
 
 A mini project for generating Vietnamese image captions using **DenseNet121** as the encoder and a **Transformer-based Decoder**.
 
-
+---
 
 ## Author
 
@@ -12,6 +12,7 @@ Student ID: **23110146**
 Faculty of Mathematics and Computer Science  
 University of Science, Vietnam National University Ho Chi Minh City (VNU-HCM)
 
+---
 
 ## Project Overview
 
@@ -197,6 +198,6 @@ project-home/
 
 ---
 
-## icense
+## License
 
 This project is developed for educational and research purposes.
