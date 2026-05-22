@@ -180,7 +180,7 @@ def evaluate_model(
 
     print("\n" + "=" * 60)
 
-    print("FINAL RESULTS (paper style)")
+    print("FINAL RESULTS")
 
     print("=" * 60)
 
