@@ -47,14 +47,6 @@ Generated Caption
 ---
 
 ## Installation
-
-Clone the repository:
-
-```bash
-git clone <repository-url>
-cd image-caption-densenet-transformer
-```
-
 Install dependencies:
 
 ```bash
