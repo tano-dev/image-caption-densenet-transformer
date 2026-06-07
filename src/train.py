@@ -3,14 +3,17 @@ tf.keras.mixed_precision.set_global_policy('mixed_float16')
 
 import argparse
 import warnings
+import sys
+import os
+# Đoạn mã giúp tìm thấy package 'src' khi chạy bằng nút Play
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 warnings.filterwarnings("ignore")
 from pathlib import Path
 from src.data.loader import load_ktvic_data
 from src.data.tokenizer import VietnameseTokenizer
 from src.data.dataset import KTVICDataset
 from src.models import Encoder, Decoder, ImageCaptionModel
-
-
 
 loss_object = tf.keras.losses.SparseCategoricalCrossentropy(
     from_logits=True,
@@ -19,7 +22,6 @@ loss_object = tf.keras.losses.SparseCategoricalCrossentropy(
 
 def masked_loss(y_true, y_pred) -> tf.Tensor:
     mask = tf.math.logical_not(tf.math.equal(y_true, 0))
-
     vocab_size = tf.shape(y_pred)[-1]
 
     y_true_one_hot = tf.one_hot(
@@ -78,22 +80,25 @@ class Configs:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--data-dir", required=True, type=str)
-    parser.add_argument("--save-model-dir", required=True, type=str)
+    # --- CẤU HÌNH THAM SỐ MẶC ĐỊNH (Sửa tại đây) ---
+    # Thay đổi đường dẫn tới thư mục data và nơi lưu mô hình thực tế của bạn
+    parser.add_argument("--data-dir", default="./data", type=str)
+    parser.add_argument("--save-model-dir", default="./models", type=str)
 
     parser.add_argument("--debug", action="store_true")
 
-    parser.add_argument("--batch-size", required=True, type=int)
-    parser.add_argument("--epochs", required=True, type=int)
+    # Các siêu tham số (Hyperparameters) chạy mặc định
+    parser.add_argument("--batch-size", default=32, type=int)
+    parser.add_argument("--epochs", default=20, type=int)
+    parser.add_argument("--lr", default=1e-4, type=float)
 
-    parser.add_argument("--lr", required=True, type=float)
+    # Cấu trúc của mạng Transformer Decoder
+    parser.add_argument("--d-model", default=256, type=int)
+    parser.add_argument("--decoder-layers", default=4, type=int)
+    parser.add_argument("--num-heads", default=8, type=int)
+    parser.add_argument("--dff", default=1024, type=int)
 
-    parser.add_argument("--d-model", required=True, type=int)
-    parser.add_argument("--decoder-layers", required=True, type=int)
-    parser.add_argument("--num-heads", required=True, type=int)
-    parser.add_argument("--dff", required=True, type=int)
-
-    parser.add_argument("--max-seq-len", required=True, type=int)
+    parser.add_argument("--max-seq-len", default=64, type=int)
 
     args = parser.parse_args()
     cfgs = Configs(args=args)
@@ -142,12 +147,11 @@ if __name__ == "__main__":
 
     print("# 3. Compile model\n")
 
-
     steps_per_epoch = len(df_train) // cfgs.BATCH_SIZE
     total_train_steps = steps_per_epoch * cfgs.EPOCHS
 
     lr_schedule = tf.keras.optimizers.schedules.CosineDecay(
-        initial_learning_rate=1e-4,
+        initial_learning_rate=cfgs.LEARNING_RATE,
         decay_steps=total_train_steps,
         alpha=0.1
     )
@@ -187,6 +191,7 @@ if __name__ == "__main__":
         ),
 
         tf.keras.callbacks.EarlyStopping(
+            overwrite=True,
             monitor="val_loss",
             patience=3,
             restore_best_weights=True,

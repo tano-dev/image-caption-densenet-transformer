@@ -20,8 +20,8 @@ def group_captions(df: pd.DataFrame) -> pd.DataFrame:
 
 def load_ktvic_data(data_dir: str, val_split: float = 0.1) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     data_path = Path(data_dir)
-    train_json_path = data_path / "raw" / "train_data.json"
-    test_json_path = data_path / "raw" / "test_data.json"
+    train_json_path = data_path / "ktvic_dataset" / "train_data.json"
+    test_json_path = data_path / "ktvic_dataset" / "test_data.json"
 
     with open(train_json_path, "r", encoding="utf-8") as f:
         train_json = json.load(f)
@@ -32,8 +32,8 @@ def load_ktvic_data(data_dir: str, val_split: float = 0.1) -> tuple[pd.DataFrame
     train_images = {image["id"] : image["filename"] for image in train_json["images"]}
     test_images = {image["id"] : image["filename"] for image in test_json["images"]}
 
-    train_images_dir = data_path / "raw" / "train-images"
-    test_images_dir = data_path / "raw" / "public-test-images"
+    train_images_dir = data_path / "ktvic_dataset" / "train-images"
+    test_images_dir = data_path / "ktvic_dataset" / "public-test-images"
 
     def preprocess_annotation(annotations, image_map, image_dir):
         data = []
